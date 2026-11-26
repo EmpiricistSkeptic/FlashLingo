@@ -86,6 +86,8 @@ class Flashcard(models.Model):
     text = models.CharField(max_length=255)
     translations = models.JSONField(default=list)
     examples = models.JSONField(default=list)
+    transcription = models.CharField(max_length=100, blank=True, default="")
+    explanation = models.JSONField(default=dict, blank=True)
 
     status = models.CharField(
         max_length=12,

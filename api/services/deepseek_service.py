@@ -1,11 +1,13 @@
 import requests
 import json
 import logging
-from typing import Dict, List
+from pydantic import ValidationError
 
 from django.conf import settings
 
 from .prompts import BASE_PROMPT
+
+from .schemas import FlashcardAIResponse
 
 
 logger = logging.getLogger(__name__)
@@ -50,12 +52,24 @@ class DeepSeekService:
         self.session = requests.Session()
 
     def _parse_response(self, raw_response: dict) -> dict:
-        content = raw_response["choices"][0]["message"]["content"]
-        if not content:
-            raise ValueError("Empty content from DeepSeek")
-        
+        try:
+            content = raw_response["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError) as exc:
+            logger.warning(
+                "Unexpected DeepSeek response structure: %s",
+                exc,
+            )
+            raise AIServiceError(
+                "The AI provider returned an unexpected response."
+            ) from exc
+    
+        if not isinstance(content, str) or not content.strip():
+            raise AIServiceError(
+                "The AI provider returned empty content."
+            )
+    
         content = content.strip()
-        
+    
         if content.startswith("```"):
             content = (
                 content
@@ -63,59 +77,34 @@ class DeepSeekService:
                 .replace("```", "")
                 .strip()
             )
-
+    
         try:
             data = json.loads(content)
-        except json.JSONDecodeError as e:
-            logger.warning("DeepSeek returned invalid JSON")
-            raise ValueError("Invalid JSON returned by DeepSeek") from e
+    
+        except json.JSONDecodeError as exc:
+            logger.warning(
+                "DeepSeek returned invalid JSON."
+            )
+            raise AIServiceError(
+                "The AI provider returned invalid JSON."
+            ) from exc
+    
+        try:
+            validated_data = FlashcardAIResponse.model_validate(data)
+    
+        except ValidationError as exc:
+            logger.warning(
+                "DeepSeek response failed Pydantic validation: %s",
+                exc,
+            )
+            raise AIServiceError(
+                "The AI provider returned data in an unexpected format."
+            ) from exc
+    
+        result = validated_data.model_dump(exclude_none=True)
+        result["corrected_text"] = validated_data.corrected_text
 
-        if not isinstance(data, dict):
-            logger.warning("DeepSeek returned non-dict JSON")
-            raise ValueError("DeepSeek response must be a JSON object")
-
-        text = data.get("text")
-
-        if not isinstance(text, str) or not text.strip():
-            raise ValueError("Invalid 'text' field")
-
-        corrected_text = data.get("corrected_text")
-
-        if corrected_text is not None and not isinstance(corrected_text, str):
-            raise ValueError("Invalid 'corrected_text' field")
-
-        translations = data.get("translations")
-
-        if not isinstance(translations, list):
-            raise ValueError("'translations' must be a list")
-
-        if not all(isinstance(item, str) and item.strip() for item in translations):
-            raise ValueError("'translations' must contain only non-empty strings")
-
-        examples = data.get("examples")
-
-        if not isinstance(examples, list):
-            raise ValueError("'examples' must be a list")
-
-        if not all(isinstance(item, str) and item.strip() for item in examples):
-            raise ValueError("'examples' must contain only non-empty strings")
-
-        return {
-            "text": text.strip(),
-            "corrected_text": (
-                corrected_text.strip()
-                if corrected_text is not None
-                else None
-            ),
-            "translations": [
-                item.strip()
-                for item in translations
-            ],
-            "examples": [
-                item.strip()
-                for item in examples
-            ],
-        }
+        return result
 
     def generate_json(
             self,
@@ -257,7 +246,9 @@ class DeepSeekService:
     def translate(self, text: str, language_pair):
 
         if not self.api_key:
-            raise ValueError("DeepSeek API ключ не найден")
+            raise AIServiceError(
+                "DeepSeek API key is not configured."
+            )
         try:
             system_prompt = self.build_system_prompt(language_pair)
             messages_payload = [{"role": "system", "content": system_prompt},
@@ -265,11 +256,14 @@ class DeepSeekService:
             data = {
                 "model": self.model,
                 "messages": messages_payload,
-                "max_tokens": 1500,
+                "max_tokens": 2500,
                 "temperature": 0.3,
                 "thinking": {
                     "type": "disabled"
-                }
+                },
+                "response_format": {
+                    "type": "json_object",
+                },
             }
             logger.info(
                 "DeepSeek request: user_id=%s, language_pair_id=%s, text_length=%s",
@@ -295,7 +289,18 @@ class DeepSeekService:
                 language_pair.user_id,
                 language_pair.id,
             )
-            return self._parse_response(raw_response)
+            result = self._parse_response(raw_response)
+            if result["text"] != text.strip():
+                logger.warning(
+                    "DeepSeek changed original text: user_id=%s, language_pair_id=%s",
+                    language_pair.user_id,
+                    language_pair.id,
+                )
+                raise AIServiceError(
+                    "The AI provider modified the original text."
+                )
+
+            return result
         except requests.exceptions.Timeout:
             logger.error(
                 "DeepSeek API timeout for user_id=%s, language_pair_id=%s",

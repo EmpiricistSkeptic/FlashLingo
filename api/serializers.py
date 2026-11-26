@@ -41,6 +41,15 @@ class CategorySerializer(serializers.ModelSerializer):
         return value
 
 class FlashcardSerializer(serializers.ModelSerializer):
+    transcription = serializers.CharField(
+        max_length=100,
+        required=False,
+        allow_blank=True,
+    )
+    explanation = serializers.DictField(
+        required=False,
+    )
+
     class Meta:
         model = Flashcard
         fields = [
@@ -49,6 +58,8 @@ class FlashcardSerializer(serializers.ModelSerializer):
             "text",
             "translations",
             "examples",
+            "transcription",
+            "explanation",
             "status",
             "next_review",
             "review_count",
@@ -136,6 +147,15 @@ class TranslationResponseSerializer(serializers.Serializer):
     )
     examples = serializers.ListField(
         child=serializers.CharField(),
+    )
+    transcription = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        default="",
+    )
+    explanation = serializers.DictField(
+        required=False,
+        default=dict,
     )
 
 class FlashcardReviewRequestSerializer(serializers.Serializer):
