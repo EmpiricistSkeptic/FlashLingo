@@ -1,6 +1,8 @@
 from django.db import models
 from django.contrib.auth import get_user_model
 
+from decimal import Decimal
+
 User = get_user_model()
 
 LANGUAGE_CHOICES = [
@@ -202,6 +204,100 @@ class GameAttempt(models.Model):
             f"{self.is_correct}"
         )
 
+class ListenSession(models.Model):
+    STATUS_IN_PROGRESS = "in_progress"
+    STATUS_COMPLETED = "completed"
+    STATUS_ABANDONED = "abandoned"
 
+    STATUS_CHOICES = (
+        (STATUS_IN_PROGRESS, "In progress"),
+        (STATUS_COMPLETED, "Completed"),
+        (STATUS_ABANDONED, "Abandoned"),
+    )
 
+    PLAYBACK_RATE_CHOICES = (
+        (Decimal("0.70"), "Slow"),
+        (Decimal("0.90"), "Normal"),
+        (Decimal("1.10"), "Fast"),
+    )
 
+    RECALL_PAUSE_CHOICES = (
+        (2000, "2 seconds"),
+        (4000, "4 seconds"),
+        (6000, "6 seconds"),
+    )
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="listen_sessions",
+    )
+
+    language_pair = models.ForeignKey(
+        LanguagePair,
+        on_delete=models.CASCADE,
+        related_name="listen_sessions",
+    )
+
+    status = models.CharField(
+        max_length=12,
+        choices=STATUS_CHOICES,
+        default=STATUS_IN_PROGRESS,
+    )
+
+    total_cards = models.PositiveIntegerField()
+    cards_completed = models.PositiveIntegerField(default=0)
+    duration_seconds = models.PositiveIntegerField(default=0)
+
+    playback_rate = models.DecimalField(
+        max_digits=3,
+        decimal_places=2,
+        choices=PLAYBACK_RATE_CHOICES,
+        default=Decimal("0.90"),
+    )
+
+    recall_pause_ms = models.PositiveSmallIntegerField(
+        choices=RECALL_PAUSE_CHOICES,
+        default=4000,
+    )
+
+    with_examples = models.BooleanField(default=True)
+
+    started_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-started_at",)
+        indexes = [
+            models.Index(
+                fields=["user", "started_at"],
+                name="listen_user_started_idx",
+            ),
+            models.Index(
+                fields=["user", "language_pair", "started_at"],
+                name="listen_pair_started_idx",
+            ),
+            models.Index(
+                fields=["status", "updated_at"],
+                name="listen_status_updated_idx",
+            ),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(total_cards__gte=1),
+                name="listen_total_cards_positive",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    cards_completed__lte=models.F("total_cards")
+                ),
+                name="listen_completed_lte_total",
+            ),
+        ]
+
+    def __str__(self):
+        return (
+            f"{self.user.username} - Listen Mode - "
+            f"{self.status} ({self.cards_completed}/{self.total_cards})"
+        )

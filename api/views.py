@@ -26,7 +26,8 @@ from .models import (
     Category,
     UserProgress,
     Flashcard,
-    LanguagePair
+    LanguagePair,
+    ListenSession
 )
 
 from .serializers import (
@@ -51,6 +52,8 @@ from .serializers import (
     GameRecentQuerySerializer,
     GameTrendQuerySerializer,
     GameStatsQuerySerializer,
+    FinishListenSessionSerializer,
+    ListenSessionSerializer
 )
 
 
@@ -1107,5 +1110,80 @@ class GameStatsViewSet(viewsets.GenericViewSet):
                     )
                 ),
             ),
+            status=status.HTTP_200_OK,
+        )
+
+class ListenSessionStartView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = ListenSessionSerializer(
+            data=request.data,
+            context={"request": request},
+        )
+        serializer.is_valid(raise_exception=True)
+
+        session = serializer.save(user=request.user)
+
+        return Response(
+            ListenSessionSerializer(session).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class ListenSessionFinishView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, session_id: int):
+        with transaction.atomic():
+            session = get_object_or_404(
+                ListenSession.objects.select_for_update(),
+                pk=session_id,
+                user=request.user,
+            )
+
+            serializer = FinishListenSessionSerializer(
+                data=request.data,
+                context={"session": session},
+            )
+            serializer.is_valid(raise_exception=True)
+            values = serializer.validated_data
+
+            # A retry after a successful response is safe. It must carry
+            # exactly the same result; otherwise the finalized session is immutable.
+            if session.status != ListenSession.STATUS_IN_PROGRESS:
+                is_same_finish = (
+                    session.status == values["status"]
+                    and session.cards_completed == values["cards_completed"]
+                    and session.duration_seconds == values["duration_seconds"]
+                )
+
+                if is_same_finish:
+                    return Response(
+                        ListenSessionSerializer(session).data,
+                        status=status.HTTP_200_OK,
+                    )
+
+                return Response(
+                    {"detail": "This listening session has already been finalized."},
+                    status=status.HTTP_409_CONFLICT,
+                )
+
+            session.status = values["status"]
+            session.cards_completed = values["cards_completed"]
+            session.duration_seconds = values["duration_seconds"]
+            session.finished_at = timezone.now()
+            session.save(
+                update_fields=(
+                    "status",
+                    "cards_completed",
+                    "duration_seconds",
+                    "finished_at",
+                    "updated_at",
+                )
+            )
+
+        return Response(
+            ListenSessionSerializer(session).data,
             status=status.HTTP_200_OK,
         )

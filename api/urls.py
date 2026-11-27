@@ -11,6 +11,8 @@ from .views import (
     LanguagePairViewSet,
     GameViewSet,
     GameStatsViewSet,
+    ListenSessionStartView,
+    ListenSessionFinishView
 )
 from .stats_views import(
     AccuracyTrendView,
@@ -19,6 +21,7 @@ from .stats_views import(
     LanguageStatsView,
     CategoryStatsView,
     DifficultCardsView,
+    ListenSessionStatsView,
 )
 
 router = DefaultRouter()
@@ -43,5 +46,7 @@ urlpatterns = [
     path("stats/languages/", LanguageStatsView.as_view(), name="stats-languages"),
     path("stats/categories/", CategoryStatsView.as_view(), name="stats-categories"),
     path("stats/difficult-cards/", DifficultCardsView.as_view(), name="stats-difficult-cards"),
-    
+    path("listen-sessions/", ListenSessionStartView.as_view(), name="listen-session-start"),
+    path("listen-sessions/stats/", ListenSessionStatsView.as_view(), name="listen-session-stats"),
+    path("listen-sessions/<int:session_id>/finish/", ListenSessionFinishView.as_view(), name="listen-session-finish")
 ]

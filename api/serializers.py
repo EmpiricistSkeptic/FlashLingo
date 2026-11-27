@@ -3,12 +3,15 @@ from rest_framework import serializers
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.db import transaction
 
+from decimal import Decimal
+
 
 from .models import (
     Category,
     Flashcard,
     UserProgress,
-    LanguagePair
+    LanguagePair,
+    ListenSession
 )
 
 User = get_user_model()
@@ -370,3 +373,100 @@ class GameRecentQuerySerializer(serializers.Serializer):
         min_value=1,
         required=False,
     )
+
+class ListenSessionSerializer(serializers.ModelSerializer):
+    total_cards = serializers.IntegerField(min_value=1, max_value=1000)
+    playback_rate = serializers.DecimalField(
+        max_digits=3,
+        decimal_places=2,
+        min_value=Decimal("0.70"),
+        max_value=Decimal("1.10"),
+        required=False,
+        default=Decimal("0.90"),
+    )
+    language_pair_id = serializers.PrimaryKeyRelatedField(
+        source="language_pair",
+        queryset=LanguagePair.objects.all(),
+    )
+
+    class Meta:
+        model = ListenSession
+        fields = (
+            "id",
+            "language_pair_id",
+            "status",
+            "total_cards",
+            "cards_completed",
+            "duration_seconds",
+            "playback_rate",
+            "recall_pause_ms",
+            "with_examples",
+            "started_at",
+            "finished_at",
+            "updated_at",
+        )
+        read_only_fields = (
+            "id",
+            "status",
+            "cards_completed",
+            "duration_seconds",
+            "started_at",
+            "finished_at",
+            "updated_at",
+        )
+
+    def validate(self, attrs):
+        request = self.context["request"]
+        language_pair = attrs["language_pair"]
+
+        if language_pair.user_id != request.user.id:
+            raise serializers.ValidationError(
+                {"language_pair_id": "Language pair not found."}
+            )
+
+        playback_rate = attrs.get(
+            "playback_rate",
+            Decimal("0.90"),
+        )
+        allowed_rates = {
+            Decimal("0.70"),
+            Decimal("0.90"),
+            Decimal("1.10"),
+        }
+        if playback_rate not in allowed_rates:
+            raise serializers.ValidationError(
+                {"playback_rate": "Unsupported playback speed."}
+            )
+
+        return attrs
+
+
+class FinishListenSessionSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(
+        choices=(
+            ListenSession.STATUS_COMPLETED,
+            ListenSession.STATUS_ABANDONED,
+        )
+    )
+    cards_completed = serializers.IntegerField(
+        min_value=0,
+        max_value=10000,
+    )
+    duration_seconds = serializers.IntegerField(
+        min_value=0,
+        max_value=604800,
+    )
+
+    def validate(self, attrs):
+        session = self.context["session"]
+
+        if attrs["cards_completed"] > session.total_cards:
+            raise serializers.ValidationError(
+                {
+                    "cards_completed": (
+                        "Completed cards cannot exceed total cards."
+                    )
+                }
+            )
+
+        return attrs
