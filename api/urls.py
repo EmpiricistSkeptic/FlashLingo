@@ -23,6 +23,7 @@ from .stats_views import(
     DifficultCardsView,
     ListenSessionStatsView,
 )
+from .oauth_views import AuthViewSet
 
 router = DefaultRouter()
 router.register(r"language-pairs", LanguagePairViewSet, basename="language-pair")
@@ -31,6 +32,7 @@ router.register(r"flashcards", FlashcardViewSet, basename="flashcard")
 router.register(r"progress", ProgressViewSet, basename="progress")
 router.register(r"games", GameViewSet, basename="games")
 router.register(r"stats/games", GameStatsViewSet, basename="game-stats")
+router.register(r"auth", AuthViewSet, basename="auth")
 
 
 

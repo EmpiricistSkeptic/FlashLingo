@@ -1,7 +1,8 @@
 from django.contrib.auth import authenticate, get_user_model
 from rest_framework import serializers
 from rest_framework_simplejwt.tokens import RefreshToken
-from django.db import transaction
+from django.db import transaction, IntegrityError
+from django.contrib.auth.password_validation import validate_password
 
 from decimal import Decimal
 
@@ -11,7 +12,8 @@ from .models import (
     Flashcard,
     UserProgress,
     LanguagePair,
-    ListenSession
+    ListenSession,
+    GoogleAccount
 )
 
 User = get_user_model()
@@ -20,6 +22,32 @@ class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ["id", "username", "email"]
+
+class GoogleAccountSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = GoogleAccount
+        fields = ["id", "user", "google_id"]
+        read_only_fields = ["id", "user", "google_id"]
+
+class GoogleAuthRequestSerializer(serializers.Serializer):
+    id_token = serializers.CharField(
+        required=True,
+        allow_blank=False,
+        write_only=True,
+        max_length=8192,
+    )
+    nonce = serializers.CharField(
+        write_only=True,
+        allow_blank=False,
+        trim_whitespace=False,
+        min_length=20,
+        max_length=256,
+    )
+
+    def validate_id_token(self, value):
+        if not value.strip():
+            raise serializers.ValidationError("ID token is required!")
+        return value.strip()
 
 class LanguagePairSerializer(serializers.ModelSerializer):
     class Meta:
@@ -96,19 +124,47 @@ class RegisterSerializer(serializers.ModelSerializer):
         model = User
         fields = ["email", "password", "username"]
 
+    def validate_username(self, value):
+        if User.objects.filter(username=value).exists():
+            raise serializers.ValidationError("This username already exists")
+        return value
+
+    def validate_password(self, value):
+        validate_password(value)
+        return value
+
     def validate_email(self, value):
+        value = value.strip().lower()
         if User.objects.filter(email__iexact=value).exists():
             raise serializers.ValidationError("This email already exists")
-        return value.lower()
-
+        return value
+    
     @transaction.atomic
     def create(self, validated_data):
-        return User.objects.create_user(
-            email=validated_data.get("email", "").lower(),
-            username=validated_data.get("username", validated_data["email"]),
-            password=validated_data["password"],
-            is_active=True
-        )
+        email = validated_data["email"]
+        username = validated_data["username"]
+
+        try:
+
+            with transaction.atomic():
+                User.objects.create_user(
+                    email=email,
+                    username=username,
+                    password=validated_data["password"],
+                    is_active=True
+                )
+        except IntegrityError as exc:
+            if User.objects.filter(email__iexact=email).exists():
+                raise serializers.ValidationError({
+                    "email": "This email already exists"
+                }) from exc
+
+            if User.objects.filter(username=username).exists():
+                raise serializers.ValidationError({
+                    "username": "This username already exists"
+                }) from exc
+
+            raise
 
 class LoginSerializer(serializers.Serializer):
     username = serializers.CharField()

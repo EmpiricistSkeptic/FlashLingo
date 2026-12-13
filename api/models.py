@@ -301,3 +301,17 @@ class ListenSession(models.Model):
             f"{self.user.username} - Listen Mode - "
             f"{self.status} ({self.cards_completed}/{self.total_cards})"
         )
+
+class GoogleAccount(models.Model):
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="google_account")
+    google_id = models.CharField(
+        max_length=255,
+        unique=True,
+        null=True,
+        blank=True,
+        default=None,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Google account: {self.user.username}"
