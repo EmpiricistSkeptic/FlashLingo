@@ -147,7 +147,7 @@ class RegisterSerializer(serializers.ModelSerializer):
         try:
 
             with transaction.atomic():
-                User.objects.create_user(
+                user = User.objects.create_user(
                     email=email,
                     username=username,
                     password=validated_data["password"],
@@ -165,6 +165,7 @@ class RegisterSerializer(serializers.ModelSerializer):
                 }) from exc
 
             raise
+        return user
 
 class LoginSerializer(serializers.Serializer):
     username = serializers.CharField()

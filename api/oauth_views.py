@@ -9,6 +9,7 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 from django.contrib.auth.models import update_last_login
 
 from .serializers import GoogleAuthRequestSerializer, UserSerializer
+from .models import GoogleAccount
 from .throttles import AuthThrottle
 
 
@@ -195,5 +196,23 @@ class AuthViewSet(viewsets.GenericViewSet):
                     context=self.get_serializer_context(),
                 ).data,
             },
+            status=status.HTTP_200_OK,
+        )
+
+    @action(
+        detail=False,
+        methods=["get"],
+        url_path="google/status",
+        permission_classes=[IsAuthenticated],
+        authentication_classes=[JWTAuthentication],
+    )
+    def google_status(self, request):
+        connected = GoogleAccount.objects.filter(
+            user=request.user,
+            google_id__isnull=False,
+        ).exclude(google_id="").exists()
+
+        return Response(
+            {"connected": connected},
             status=status.HTTP_200_OK,
         )

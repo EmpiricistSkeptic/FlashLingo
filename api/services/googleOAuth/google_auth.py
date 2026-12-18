@@ -90,6 +90,7 @@ class GoogleAuthService:
                 token,
                 _GOOGLE_REQUEST,
                 client_id,
+                clock_skew_in_seconds=10,
             )
         except google_auth_exceptions.TransportError as exc:
             logger.exception("Google token verification transport error.")
@@ -100,8 +101,9 @@ class GoogleAuthService:
             google_auth_exceptions.GoogleAuthError,
         ) as exc:
             logger.warning(
-                "Google ID token verification failed: %s",
+                "Google ID token verification failed: %s: %s",
                 type(exc).__name__,
+                str(exc)[:200],
             )
             raise InvalidGoogleToken() from exc
 

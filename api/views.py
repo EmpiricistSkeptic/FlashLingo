@@ -445,6 +445,8 @@ class GameViewSet(viewsets.GenericViewSet):
     permission_classes = [
         IsAuthenticated,
     ]
+    throttle_classes = [AIGameThrottle]
+    throttle_scope = "ai_games"
 
     def get_throttles(self):
         if self.action in {
